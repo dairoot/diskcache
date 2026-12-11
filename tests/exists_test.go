@@ -8,25 +8,24 @@ import (
 )
 
 func TestExists(t *testing.T) {
-	var cacheKey = "TestExists"
+	cacheKey := "TestExists"
 
-	cache := diskcache.NewDiskCache("../.cache/")
+	cache := diskcache.NewDiskCache(t.TempDir())
+	defer cache.Close()
 
 	data := map[string]interface{}{"name": "Tom"}
 	value, _ := json.Marshal(data)
 	valueStr := string(value)
 
-	cache.Set(cacheKey, valueStr, 0)
-
-	// 检查是否存在
-	is_exists := cache.Exists(cacheKey)
-	if !is_exists {
-		t.Fatal("Exists API failed")
+	if err := cache.Set(cacheKey, valueStr, 0); err != nil {
+		t.Fatal(err)
 	}
 
-	is_exists = cache.Exists("TestExpire2")
-	if is_exists {
-		t.Fatal("Exists API failed")
+	if !cache.Exists(cacheKey) {
+		t.Fatal("Exists API failed: expected true")
 	}
 
+	if cache.Exists("NonExistentKey") {
+		t.Fatal("Exists API failed: expected false")
+	}
 }

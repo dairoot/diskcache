@@ -4,27 +4,35 @@ import (
 	"context"
 	"database/sql"
 	"hash/fnv"
+	"sync"
 )
 
 type DiskCache struct {
-	Ctx    context.Context
-	DB     *sql.DB
-	Conn   *sql.Conn
-	stopCh chan struct{}
+	Ctx       context.Context
+	cancel    context.CancelFunc
+	DB        *sql.DB
+	mu        sync.Mutex
+	stopCh    chan struct{}
+	closeOnce sync.Once
+	wg        sync.WaitGroup
 }
 
-// Close 停止后台维护并关闭数据库连接
+// Close 停止后台维护并关闭数据库连接（幂等且并发安全）
 func (dc *DiskCache) Close() error {
-	if dc.stopCh != nil {
-		close(dc.stopCh)
-	}
-	if dc.Conn != nil {
-		dc.Conn.Close()
-	}
-	if dc.DB != nil {
-		return dc.DB.Close()
-	}
-	return nil
+	var closeErr error
+	dc.closeOnce.Do(func() {
+		if dc.stopCh != nil {
+			close(dc.stopCh)
+		}
+		if dc.cancel != nil {
+			dc.cancel()
+		}
+		dc.wg.Wait()
+		if dc.DB != nil {
+			closeErr = dc.DB.Close()
+		}
+	})
+	return closeErr
 }
 
 // ShardedDiskCache 将 key 按 fnv32 哈希路由到多个独立 SQLite 分片
@@ -35,7 +43,7 @@ type ShardedDiskCache struct {
 
 func (s *ShardedDiskCache) shard(key string) *DiskCache {
 	h := fnv.New32a()
-	h.Write([]byte(key))
+	_, _ = h.Write([]byte(key))
 	return s.shards[h.Sum32()%s.numShards]
 }
 

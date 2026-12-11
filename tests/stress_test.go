@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,59 +12,93 @@ import (
 )
 
 func TestStress(t *testing.T) {
-	var valueStr = "value"
-	var StressCount = 10000
-	cache := diskcache.NewDiskCache("../.cache/")
+	const valueStr = "value"
+	const stressCount = 10000
+	cache := diskcache.NewDiskCache(t.TempDir())
+	defer cache.Close()
+
 	var wg sync.WaitGroup
+	var errCount atomic.Int64
 
 	// 并发 Set 操作
 	start := time.Now()
-	for i := range 10000 {
-		var cacheKey = "TestStress" + strconv.Itoa(i)
+	for i := range stressCount {
+		cacheKey := "TestStress" + strconv.Itoa(i)
+		val := strconv.Itoa(i)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			cache.Set(cacheKey, strconv.Itoa(i), 1)
+			if err := cache.Set(cacheKey, val, 30); err != nil {
+				errCount.Add(1)
+			}
 		}()
 	}
 	wg.Wait()
-	elapsed := time.Since(start)
-	fmt.Printf("并发 Set 操作 (%d 次): %v\n", 10000, elapsed)
+	if errCount.Load() > 0 {
+		t.Fatalf("concurrent Set had %d errors", errCount.Load())
+	}
+	fmt.Printf("并发 Set 操作 (%d 次): %v\n", stressCount, time.Since(start))
 
 	// 顺序 Set 操作
 	start = time.Now()
-	for i := range StressCount {
-		var cacheKey = "TestStress" + strconv.Itoa(i)
-		cache.Set(cacheKey, valueStr, 1)
+	for i := range stressCount {
+		cacheKey := "TestStress" + strconv.Itoa(i)
+		if err := cache.Set(cacheKey, valueStr, 30); err != nil {
+			t.Fatalf("sequential Set %s failed: %v", cacheKey, err)
+		}
 	}
-	elapsed = time.Since(start)
-	fmt.Printf("顺序 Set 操作 (%d 次): %v\n", StressCount, elapsed)
+	fmt.Printf("顺序 Set 操作 (%d 次): %v\n", stressCount, time.Since(start))
 
 	// Get 操作
 	start = time.Now()
-	for i := range StressCount {
-		var cacheKey = "TestStress" + strconv.Itoa(i)
-		cache.Get(cacheKey)
+	for i := range stressCount {
+		cacheKey := "TestStress" + strconv.Itoa(i)
+		got, err := cache.Get(cacheKey)
+		if err != nil || got != valueStr {
+			t.Fatalf("Get %s failed: got %q, err=%v", cacheKey, got, err)
+		}
 	}
-	elapsed = time.Since(start)
-	fmt.Printf("Get 操作 (%d 次): %v\n", StressCount, elapsed)
+	fmt.Printf("Get 操作 (%d 次): %v\n", stressCount, time.Since(start))
+
+	// 并发 Incr 一致性验证
+	var incrWg sync.WaitGroup
+	const incrCount = 200
+	for range incrCount {
+		incrWg.Add(1)
+		go func() {
+			defer incrWg.Done()
+			if v := cache.Incr("concurrent_counter"); v <= 0 {
+				errCount.Add(1)
+			}
+		}()
+	}
+	incrWg.Wait()
+	if errCount.Load() > 0 {
+		t.Fatalf("concurrent Incr had %d errors", errCount.Load())
+	}
+	if got, err := cache.Get("concurrent_counter"); err != nil || got != strconv.Itoa(incrCount) {
+		t.Fatalf("expected counter %d, got %q (err=%v)", incrCount, got, err)
+	}
 
 	// Del 操作
 	start = time.Now()
-	for i := range StressCount {
-		var cacheKey = "TestStress" + strconv.Itoa(i)
-		cache.Del(cacheKey)
+	for i := range stressCount {
+		cacheKey := "TestStress" + strconv.Itoa(i)
+		if err := cache.Del(cacheKey); err != nil {
+			t.Fatalf("Del %s failed: %v", cacheKey, err)
+		}
 	}
-	elapsed = time.Since(start)
-	fmt.Printf("Del 操作 (%d 次): %v\n", StressCount, elapsed)
+	fmt.Printf("Del 操作 (%d 次): %v\n", stressCount, time.Since(start))
 
 	// LPush 操作
 	start = time.Now()
-	for i := range StressCount {
-		var valueStr = "TestStress" + strconv.Itoa(i)
-		cache.LPush("TestStress", valueStr)
+	for i := range stressCount {
+		if err := cache.LPush("TestStressList", "TestStress"+strconv.Itoa(i)); err != nil {
+			t.Fatalf("LPush failed: %v", err)
+		}
 	}
-	elapsed = time.Since(start)
-	fmt.Printf("LPush 操作 (%d 次): %v\n", StressCount, elapsed)
-
+	if got := cache.LLen("TestStressList"); got != stressCount {
+		t.Fatalf("expected LLen %d, got %d", stressCount, got)
+	}
+	fmt.Printf("LPush 操作 (%d 次): %v\n", stressCount, time.Since(start))
 }

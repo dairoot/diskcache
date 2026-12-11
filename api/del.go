@@ -1,67 +1,97 @@
 package api
 
 import (
-	"time"
+	"strings"
 )
 
-func (dc *DiskCache) DelExpire() error {
-	nowTime := time.Now().Unix()
-	rows, err := dc.Conn.QueryContext(dc.Ctx, "SELECT id FROM cache_key WHERE expire_time <= ? order by access_time asc limit 100", nowTime)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
+const delExpireBatchSize = 500
 
-	// 遍历结果
-	var keyIDs []int64
+func (dc *DiskCache) DelExpire() error {
+	for {
+		deleted, err := dc.delExpireBatch(delExpireBatchSize)
+		if err != nil {
+			return err
+		}
+		if deleted < delExpireBatchSize {
+			return nil
+		}
+	}
+}
+
+func (dc *DiskCache) delExpireBatch(limit int) (int, error) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+
+	rows, err := dc.DB.QueryContext(
+		dc.Ctx,
+		"SELECT id FROM cache_key WHERE expire_time IS NOT NULL AND expire_time <= ? LIMIT ?",
+		nowSec(), limit,
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	var keyIDs []any
 	for rows.Next() {
 		var keyID int64
 		if err := rows.Scan(&keyID); err != nil {
-			return err
+			_ = rows.Close()
+			return 0, err
 		}
 		keyIDs = append(keyIDs, keyID)
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	_ = rows.Close()
 
 	if len(keyIDs) == 0 {
-		return nil
+		return 0, nil
 	}
 
-	tx := dc.Tx()
-	if tx == nil {
-		return nil
+	tx, err := dc.beginTx()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	placeholders := strings.Repeat("?,", len(keyIDs))
+	placeholders = placeholders[:len(placeholders)-1]
+
+	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id IN ("+placeholders+")", keyIDs...); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec("DELETE FROM cache_key WHERE id IN ("+placeholders+")", keyIDs...); err != nil {
+		return 0, err
 	}
 
-	// 使用参数化查询删除
-	for _, keyID := range keyIDs {
-		tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID)
-		tx.Exec("DELETE FROM cache_key WHERE id = ?", keyID)
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
-
-	return tx.Commit()
+	return len(keyIDs), nil
 }
 
 func (dc *DiskCache) Del(cacheKey string) error {
-	tx := dc.Tx()
-	if tx == nil {
-		return nil
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+
+	tx, err := dc.beginTx()
+	if err != nil {
+		return err
 	}
+	defer func() { _ = tx.Rollback() }()
 
 	var keyID int64
-	err := tx.QueryRow("SELECT id FROM cache_key where key = ?", cacheKey).Scan(&keyID)
+	err = tx.QueryRow("SELECT id FROM cache_key WHERE key = ?", cacheKey).Scan(&keyID)
 	if err != nil {
-		tx.Rollback()
 		return err
 	}
 
-	_, err = tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID)
-	if err != nil {
-		tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID); err != nil {
 		return err
 	}
-
-	_, err = tx.Exec("DELETE FROM cache_key WHERE id = ?", keyID)
-	if err != nil {
-		tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM cache_key WHERE id = ?", keyID); err != nil {
 		return err
 	}
 

@@ -7,16 +7,19 @@ import (
 )
 
 func TestDel(t *testing.T) {
-	var cacheKey = "TestDel"
-	var valueStr = "value"
+	cacheKey := "TestDel"
+	valueStr := "value"
 
-	cache := diskcache.NewDiskCache("../.cache/")
+	cache := diskcache.NewDiskCache(t.TempDir())
+	defer cache.Close()
 
-	cache.Set(cacheKey, valueStr, 1)
-	cache.Del(cacheKey)
-	_, err := cache.Get(valueStr)
-	if err == nil {
-		t.Fatal("del failed")
+	if err := cache.Set(cacheKey, valueStr, 10); err != nil {
+		t.Fatal(err)
 	}
-
+	if err := cache.Del(cacheKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.Get(cacheKey); err == nil {
+		t.Fatal("del failed: key still exists")
+	}
 }

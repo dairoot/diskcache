@@ -1,27 +1,30 @@
 package api
 
+import "database/sql"
+
 func (dc *DiskCache) Expire(cacheKey string, ttl float64) error {
-	tx := dc.Tx()
-	if tx == nil {
-		return nil
-	}
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
 
-	var keyID int64
-	err := tx.QueryRow("SELECT id FROM cache_key where key = ?", cacheKey).Scan(&keyID)
+	tx, err := dc.beginTx()
 	if err != nil {
-		tx.Rollback()
 		return err
 	}
+	defer func() { _ = tx.Rollback() }()
 
-	err = UpdateKeyID(tx, keyID)
+	now := nowSec()
+	keyID, isExists, err := getKeyID(tx, cacheKey, now)
 	if err != nil {
-		tx.Rollback()
 		return err
 	}
+	if !isExists {
+		return sql.ErrNoRows
+	}
 
-	err = UpdateKeyIDTTL(tx, keyID, ttl)
-	if err != nil {
-		tx.Rollback()
+	if err := updateKeyID(tx, keyID, now); err != nil {
+		return err
+	}
+	if err := updateKeyIDTTL(tx, keyID, ttl, now); err != nil {
 		return err
 	}
 

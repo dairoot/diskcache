@@ -7,17 +7,21 @@ import (
 )
 
 func TestGet(t *testing.T) {
-	var cacheKey = "TestGet"
-	var valueStr = "value"
+	cacheKey := "TestGet"
+	valueStr := "value"
 
-	cache := diskcache.NewDiskCache("../.cache/")
+	cache := diskcache.NewDiskCache(t.TempDir())
+	defer cache.Close()
 
-	cache.Set(cacheKey, valueStr, 0)
-
-	// 获取值
-	_, err := cache.Get(cacheKey)
-	if err != nil {
+	if err := cache.Set(cacheKey, valueStr, 0); err != nil {
 		t.Fatal(err)
 	}
 
+	got, err := cache.Get(cacheKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != valueStr {
+		t.Fatalf("expected %q, got %q", valueStr, got)
+	}
 }

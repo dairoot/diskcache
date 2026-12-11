@@ -2,7 +2,7 @@ module github.com/dairoot/diskcache
 
 go 1.23.3
 
-require github.com/mattn/go-sqlite3 v1.14.24
+require modernc.org/sqlite v1.36.0
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -15,5 +15,4 @@ require (
 	modernc.org/libc v1.61.13 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.8.2 // indirect
-	modernc.org/sqlite v1.36.0 // indirect
 )
