@@ -15,12 +15,12 @@ func (dc *DiskCache) LPush(cacheKey string, cacheValue string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	keyID, _, err := ensureKeyForWrite(tx, cacheKey, nowSec())
+	keyID, _, err := ensureKeyForWrite(tx, cacheKey, nowMilli())
 	if err != nil {
 		return err
 	}
 
-	valueMd5 := GetMd5String(cacheValue)
+	valueMd5 := md5Hex(cacheValue)
 	if _, err := tx.Exec("INSERT INTO cache_value(key_id, value, value_md5) VALUES(?, ?, ?)",
 		keyID, cacheValue, valueMd5); err != nil {
 		return err
@@ -30,14 +30,14 @@ func (dc *DiskCache) LPush(cacheKey string, cacheValue string) error {
 }
 
 func (dc *DiskCache) LPop(cacheKey string) (string, error) {
-	return dc._pop(cacheKey, "left")
+	return dc.pop(cacheKey, "left")
 }
 
 func (dc *DiskCache) RPop(cacheKey string) (string, error) {
-	return dc._pop(cacheKey, "right")
+	return dc.pop(cacheKey, "right")
 }
 
-func (dc *DiskCache) _pop(cacheKey string, turnTo string) (string, error) {
+func (dc *DiskCache) pop(cacheKey string, turnTo string) (string, error) {
 	orderBy := "id ASC"
 	if turnTo == "left" {
 		orderBy = "id DESC"
@@ -52,7 +52,7 @@ func (dc *DiskCache) _pop(cacheKey string, turnTo string) (string, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	keyID, isExists, err := getKeyID(tx, cacheKey, nowSec())
+	keyID, isExists, err := getKeyID(tx, cacheKey, nowMilli())
 	if err != nil {
 		return "", err
 	}
@@ -77,15 +77,15 @@ func (dc *DiskCache) _pop(cacheKey string, turnTo string) (string, error) {
 	return value, nil
 }
 
-func (dc *DiskCache) RRange(cacheKey string, offset int64, limit int64) []string {
-	return dc._range(cacheKey, offset, limit, "right")
+func (dc *DiskCache) RRange(cacheKey string, offset int64, limit int64) ([]string, error) {
+	return dc.listRange(cacheKey, offset, limit, "right")
 }
 
-func (dc *DiskCache) LRange(cacheKey string, offset int64, limit int64) []string {
-	return dc._range(cacheKey, offset, limit, "left")
+func (dc *DiskCache) LRange(cacheKey string, offset int64, limit int64) ([]string, error) {
+	return dc.listRange(cacheKey, offset, limit, "left")
 }
 
-func (dc *DiskCache) _range(cacheKey string, offset int64, limit int64, turnTo string) []string {
+func (dc *DiskCache) listRange(cacheKey string, offset int64, limit int64, turnTo string) ([]string, error) {
 	orderBy := "v.id ASC"
 	if turnTo == "left" {
 		orderBy = "v.id DESC"
@@ -99,9 +99,9 @@ func (dc *DiskCache) _range(cacheKey string, offset int64, limit int64, turnTo s
 		 ORDER BY %s LIMIT ?, ?`,
 		orderBy,
 	)
-	rows, err := dc.DB.QueryContext(dc.Ctx, query, cacheKey, nowSec(), offset, limit)
+	rows, err := dc.db.QueryContext(dc.ctx, query, cacheKey, nowMilli(), offset, limit)
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -109,24 +109,27 @@ func (dc *DiskCache) _range(cacheKey string, offset int64, limit int64, turnTo s
 	for rows.Next() {
 		var value string
 		if err := rows.Scan(&value); err != nil {
-			continue
+			return nil, err
 		}
 		values = append(values, value)
 	}
-	return values
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
-func (dc *DiskCache) LLen(cacheKey string) int64 {
+func (dc *DiskCache) LLen(cacheKey string) (int64, error) {
 	var c int64
-	_ = dc.DB.QueryRowContext(
-		dc.Ctx,
+	err := dc.db.QueryRowContext(
+		dc.ctx,
 		`SELECT COUNT(*)
 		 FROM cache_value v
 		 JOIN cache_key k ON v.key_id = k.id
 		 WHERE k.key = ? AND (k.expire_time IS NULL OR k.expire_time > ?)`,
-		cacheKey, nowSec(),
+		cacheKey, nowMilli(),
 	).Scan(&c)
-	return c
+	return c, err
 }
 
 func (dc *DiskCache) LRem(cacheKey string, cacheValue string) error {
@@ -139,7 +142,7 @@ func (dc *DiskCache) LRem(cacheKey string, cacheValue string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	keyID, isExists, err := getKeyID(tx, cacheKey, nowSec())
+	keyID, isExists, err := getKeyID(tx, cacheKey, nowMilli())
 	if err != nil {
 		return err
 	}
@@ -147,7 +150,7 @@ func (dc *DiskCache) LRem(cacheKey string, cacheValue string) error {
 		return sql.ErrNoRows
 	}
 
-	valueMd5 := GetMd5String(cacheValue)
+	valueMd5 := md5Hex(cacheValue)
 	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ? AND value_md5 = ? AND value = ?",
 		keyID, valueMd5, cacheValue); err != nil {
 		return err

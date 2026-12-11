@@ -1,22 +1,24 @@
 package api
 
+import "time"
+
 // Get 从对应分片获取值
 func (s *ShardedDiskCache) Get(cacheKey string) (string, error) {
 	return s.shard(cacheKey).Get(cacheKey)
 }
 
 // Exists 检查 key 是否存在
-func (s *ShardedDiskCache) Exists(cacheKey string) bool {
+func (s *ShardedDiskCache) Exists(cacheKey string) (bool, error) {
 	return s.shard(cacheKey).Exists(cacheKey)
 }
 
-// Set 设置 key-value，ttl 为过期秒数（0 表示永不过期）
-func (s *ShardedDiskCache) Set(cacheKey string, cacheValue string, ttl float64) error {
+// Set 设置 key-value，ttl 为过期时长（0 表示永不过期）
+func (s *ShardedDiskCache) Set(cacheKey string, cacheValue string, ttl time.Duration) error {
 	return s.shard(cacheKey).Set(cacheKey, cacheValue, ttl)
 }
 
-// SetNx 若 key 不存在则插入，返回是否为新插入
-func (s *ShardedDiskCache) SetNx(cacheKey string, cacheValue string, ttl float64) (int16, error) {
+// SetNx 若 key 不存在（或已过期）则插入，返回是否为新插入
+func (s *ShardedDiskCache) SetNx(cacheKey string, cacheValue string, ttl time.Duration) (bool, error) {
 	return s.shard(cacheKey).SetNx(cacheKey, cacheValue, ttl)
 }
 
@@ -36,13 +38,13 @@ func (s *ShardedDiskCache) DelExpire() error {
 	return lastErr
 }
 
-// Expire 设置 key 的过期时间
-func (s *ShardedDiskCache) Expire(cacheKey string, ttl float64) error {
+// Expire 设置 key 的过期时长
+func (s *ShardedDiskCache) Expire(cacheKey string, ttl time.Duration) error {
 	return s.shard(cacheKey).Expire(cacheKey, ttl)
 }
 
 // Incr 对 key 执行原子自增
-func (s *ShardedDiskCache) Incr(cacheKey string) int64 {
+func (s *ShardedDiskCache) Incr(cacheKey string) (int64, error) {
 	return s.shard(cacheKey).Incr(cacheKey)
 }
 
@@ -62,17 +64,17 @@ func (s *ShardedDiskCache) RPop(cacheKey string) (string, error) {
 }
 
 // LRange 从列表头部取范围元素
-func (s *ShardedDiskCache) LRange(cacheKey string, offset int64, limit int64) []string {
+func (s *ShardedDiskCache) LRange(cacheKey string, offset int64, limit int64) ([]string, error) {
 	return s.shard(cacheKey).LRange(cacheKey, offset, limit)
 }
 
 // RRange 从列表尾部取范围元素
-func (s *ShardedDiskCache) RRange(cacheKey string, offset int64, limit int64) []string {
+func (s *ShardedDiskCache) RRange(cacheKey string, offset int64, limit int64) ([]string, error) {
 	return s.shard(cacheKey).RRange(cacheKey, offset, limit)
 }
 
 // LLen 获取列表长度
-func (s *ShardedDiskCache) LLen(cacheKey string) int64 {
+func (s *ShardedDiskCache) LLen(cacheKey string) (int64, error) {
 	return s.shard(cacheKey).LLen(cacheKey)
 }
 
@@ -97,8 +99,12 @@ func (s *ShardedDiskCache) SRem(cacheKey string, cacheValue string) error {
 }
 
 // Vacuum 对所有分片执行增量回收
-func (s *ShardedDiskCache) Vacuum() {
+func (s *ShardedDiskCache) Vacuum() error {
+	var lastErr error
 	for _, dc := range s.shards {
-		dc.Vacuum()
+		if err := dc.Vacuum(); err != nil {
+			lastErr = err
+		}
 	}
+	return lastErr
 }

@@ -10,7 +10,10 @@ func TestGet(t *testing.T) {
 	cacheKey := "TestGet"
 	valueStr := "value"
 
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
 	if err := cache.Set(cacheKey, valueStr, 0); err != nil {

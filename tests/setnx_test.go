@@ -8,36 +8,39 @@ import (
 )
 
 func TestSetNx(t *testing.T) {
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
-	isInsert, err := cache.SetNx("TestSetNx", "v1", 0.15)
-	if err != nil || isInsert != 1 {
-		t.Fatalf("expected insert=1, got %d (err=%v)", isInsert, err)
+	inserted, err := cache.SetNx("TestSetNx", "v1", 150*time.Millisecond)
+	if err != nil || !inserted {
+		t.Fatalf("expected inserted=true, got %v (err=%v)", inserted, err)
 	}
 
-	// 未过期时再次 SetNx 必须返回 0 且不覆盖原值
-	isInsert, err = cache.SetNx("TestSetNx", "v2", 5)
-	if err != nil || isInsert != 0 {
-		t.Fatalf("expected insert=0 when key exists, got %d (err=%v)", isInsert, err)
+	// 未过期时再次 SetNx 必须返回 false 且不覆盖原值
+	inserted, err = cache.SetNx("TestSetNx", "v2", 5*time.Second)
+	if err != nil || inserted {
+		t.Fatalf("expected inserted=false when key exists, got %v (err=%v)", inserted, err)
 	}
 	if got, err := cache.Get("TestSetNx"); err != nil || got != "v1" {
 		t.Fatalf("SetNx should not overwrite existing value: got %q (err=%v)", got, err)
 	}
 
-	// 等待过期后再次 SetNx 应返回 1 并写入新值
+	// 等待过期后再次 SetNx 应返回 true 并写入新值
 	time.Sleep(250 * time.Millisecond)
-	isInsert, err = cache.SetNx("TestSetNx", "v3", 5)
-	if err != nil || isInsert != 1 {
-		t.Fatalf("expected insert=1 after expire, got %d (err=%v)", isInsert, err)
+	inserted, err = cache.SetNx("TestSetNx", "v3", 5*time.Second)
+	if err != nil || !inserted {
+		t.Fatalf("expected inserted=true after expire, got %v (err=%v)", inserted, err)
 	}
 	if got, err := cache.Get("TestSetNx"); err != nil || got != "v3" {
 		t.Fatalf("expected v3 after expire, got %q (err=%v)", got, err)
 	}
 
-	isInsert, err = cache.SetNx("TestSetNx", "v4", 5)
-	if err != nil || isInsert != 0 {
-		t.Fatalf("expected insert=0, got %d (err=%v)", isInsert, err)
+	inserted, err = cache.SetNx("TestSetNx", "v4", 5*time.Second)
+	if err != nil || inserted {
+		t.Fatalf("expected inserted=false, got %v (err=%v)", inserted, err)
 	}
 	if got, err := cache.Get("TestSetNx"); err != nil || got != "v3" {
 		t.Fatalf("expected v3 to remain unchanged, got %q (err=%v)", got, err)

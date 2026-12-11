@@ -1,8 +1,11 @@
 package api
 
-import "database/sql"
+import (
+	"database/sql"
+	"time"
+)
 
-func (dc *DiskCache) Expire(cacheKey string, ttl float64) error {
+func (dc *DiskCache) Expire(cacheKey string, ttl time.Duration) error {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
@@ -12,7 +15,7 @@ func (dc *DiskCache) Expire(cacheKey string, ttl float64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := nowSec()
+	now := nowMilli()
 	keyID, isExists, err := getKeyID(tx, cacheKey, now)
 	if err != nil {
 		return err

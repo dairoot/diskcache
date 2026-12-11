@@ -8,9 +8,9 @@ import (
 )
 
 type DiskCache struct {
-	Ctx       context.Context
+	ctx       context.Context
 	cancel    context.CancelFunc
-	DB        *sql.DB
+	db        *sql.DB
 	mu        sync.Mutex
 	stopCh    chan struct{}
 	closeOnce sync.Once
@@ -28,14 +28,14 @@ func (dc *DiskCache) Close() error {
 			dc.cancel()
 		}
 		dc.wg.Wait()
-		if dc.DB != nil {
-			closeErr = dc.DB.Close()
+		if dc.db != nil {
+			closeErr = dc.db.Close()
 		}
 	})
 	return closeErr
 }
 
-// ShardedDiskCache 将 key 按 fnv32 哈希路由到多个独立 SQLite 分片
+// ShardedDiskCache 将 key 按 fnv32a 哈希路由到多个独立 SQLite 分片
 type ShardedDiskCache struct {
 	shards    []*DiskCache
 	numShards uint32

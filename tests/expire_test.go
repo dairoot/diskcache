@@ -11,27 +11,30 @@ func TestExpire(t *testing.T) {
 	cacheKey := "TestExpire"
 	valueStr := "value"
 
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
 	if err := cache.Set(cacheKey, valueStr, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.Expire(cacheKey, 0.1); err != nil {
+	if err := cache.Expire(cacheKey, 100*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(200 * time.Millisecond)
 
-	if cache.Exists(cacheKey) {
-		t.Fatal("expire failed: key should have expired")
+	if exists, err := cache.Exists(cacheKey); err != nil || exists {
+		t.Fatalf("expire failed: key should have expired (exists=%v, err=%v)", exists, err)
 	}
 
 	// 已过期的 key 不能被 Expire 复活
-	if err := cache.Expire(cacheKey, 60); err == nil {
+	if err := cache.Expire(cacheKey, 60*time.Second); err == nil {
 		t.Fatal("expire should fail for already-expired key")
 	}
-	if cache.Exists(cacheKey) {
-		t.Fatal("expired key should not be revived by Expire")
+	if exists, err := cache.Exists(cacheKey); err != nil || exists {
+		t.Fatalf("expired key should not be revived by Expire (exists=%v, err=%v)", exists, err)
 	}
 }

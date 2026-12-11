@@ -1,58 +1,58 @@
 package api
 
-func (dc *DiskCache) SetNx(cacheKey string, cacheValue string, ttl float64) (int16, error) {
+import "time"
+
+func (dc *DiskCache) SetNx(cacheKey string, cacheValue string, ttl time.Duration) (bool, error) {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
 	tx, err := dc.beginTx()
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := nowSec()
+	now := nowMilli()
 	keyID, isExists, err := getKeyID(tx, cacheKey, now)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	// key 已存在且未过期：不覆盖原值也不修改 TTL
 	if isExists {
-		return 0, nil
+		return false, nil
 	}
 
 	if keyID == 0 {
 		keyID, err = insertKeyID(tx, cacheKey, now)
 		if err != nil {
-			return 0, err
+			return false, err
 		}
 	} else {
-		// key 已过期：清理旧值并重置元数据
 		if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID); err != nil {
-			return 0, err
+			return false, err
 		}
 		if _, err := tx.Exec(
 			"UPDATE cache_key SET expire_time = NULL, access_time = ?, access_count = 1, create_time = ? WHERE id = ?",
 			now, now, keyID,
 		); err != nil {
-			return 0, err
+			return false, err
 		}
 	}
 
 	if err := updateKeyIDTTL(tx, keyID, ttl, now); err != nil {
-		return 0, err
+		return false, err
 	}
-
 	if _, err := tx.Exec("INSERT INTO cache_value(key_id, value) VALUES(?, ?)", keyID, cacheValue); err != nil {
-		return 0, err
+		return false, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return false, err
 	}
-	return 1, nil
+	return true, nil
 }
 
-func (dc *DiskCache) Set(cacheKey string, cacheValue string, ttl float64) error {
+func (dc *DiskCache) Set(cacheKey string, cacheValue string, ttl time.Duration) error {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
@@ -62,7 +62,7 @@ func (dc *DiskCache) Set(cacheKey string, cacheValue string, ttl float64) error 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := nowSec()
+	now := nowMilli()
 	keyID, _, err := ensureKeyForWrite(tx, cacheKey, now)
 	if err != nil {
 		return err
@@ -72,7 +72,6 @@ func (dc *DiskCache) Set(cacheKey string, cacheValue string, ttl float64) error 
 		return err
 	}
 
-	// 清除旧值再写入，避免同 key 从 List/Set 切为 String 时残留多条记录
 	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID); err != nil {
 		return err
 	}

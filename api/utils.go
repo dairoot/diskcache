@@ -7,49 +7,30 @@ import (
 	"time"
 )
 
-func nowSec() float64 {
-	return float64(time.Now().UnixNano()) / 1e9
+func nowMilli() int64 {
+	return time.Now().UnixMilli()
 }
 
-func GetMd5String(str string) string {
+func md5Hex(str string) string {
 	hash := md5.Sum([]byte(str))
 	return hex.EncodeToString(hash[:])
 }
 
-func GetValue(tx *sql.Tx, keyID int64) (string, error) {
-	var value string
-	err := tx.QueryRow("SELECT value FROM cache_value WHERE key_id = ?", keyID).Scan(&value)
-	return value, err
-}
-
-func UpdateKeyIDTTL(tx *sql.Tx, keyID int64, ttl float64) error {
-	return updateKeyIDTTL(tx, keyID, ttl, nowSec())
-}
-
-func updateKeyIDTTL(tx *sql.Tx, keyID int64, ttl float64, now float64) error {
+func updateKeyIDTTL(tx *sql.Tx, keyID int64, ttl time.Duration, now int64) error {
 	var expireTime any
 	if ttl != 0 {
-		expireTime = now + ttl
+		expireTime = now + ttl.Milliseconds()
 	}
-
 	_, err := tx.Exec("UPDATE cache_key SET expire_time = ? WHERE id = ?", expireTime, keyID)
 	return err
 }
 
-func UpdateKeyID(tx *sql.Tx, keyID int64) error {
-	return updateKeyID(tx, keyID, nowSec())
-}
-
-func updateKeyID(tx *sql.Tx, keyID int64, now float64) error {
+func updateKeyID(tx *sql.Tx, keyID int64, now int64) error {
 	_, err := tx.Exec("UPDATE cache_key SET access_time = ?, access_count = access_count + 1 WHERE id = ?", now, keyID)
 	return err
 }
 
-func InsertKeyID(tx *sql.Tx, cacheKey string) (int64, error) {
-	return insertKeyID(tx, cacheKey, nowSec())
-}
-
-func insertKeyID(tx *sql.Tx, cacheKey string, now float64) (int64, error) {
+func insertKeyID(tx *sql.Tx, cacheKey string, now int64) (int64, error) {
 	result, err := tx.Exec(
 		"INSERT INTO cache_key(key, expire_time, access_time, create_time) VALUES(?, NULL, ?, ?)",
 		cacheKey, now, now,
@@ -60,9 +41,9 @@ func insertKeyID(tx *sql.Tx, cacheKey string, now float64) (int64, error) {
 	return result.LastInsertId()
 }
 
-func getKeyID(tx *sql.Tx, cacheKey string, now float64) (int64, bool, error) {
+func getKeyID(tx *sql.Tx, cacheKey string, now int64) (int64, bool, error) {
 	var keyID int64
-	var expireTime sql.NullFloat64
+	var expireTime sql.NullInt64
 
 	err := tx.QueryRow("SELECT id, expire_time FROM cache_key WHERE key = ?", cacheKey).Scan(&keyID, &expireTime)
 	if err == sql.ErrNoRows {
@@ -72,7 +53,7 @@ func getKeyID(tx *sql.Tx, cacheKey string, now float64) (int64, bool, error) {
 		return 0, false, err
 	}
 
-	if !expireTime.Valid || expireTime.Float64 > now {
+	if !expireTime.Valid || expireTime.Int64 > now {
 		return keyID, true, nil
 	}
 	// 记录存在但已过期
@@ -80,8 +61,7 @@ func getKeyID(tx *sql.Tx, cacheKey string, now float64) (int64, bool, error) {
 }
 
 // ensureKeyForWrite 获取可写入的 keyID；若 key 不存在则新建，若已过期则清理旧值并重置元数据。
-// 返回值 isNew 表示是否为新创建（含过期后重建）。
-func ensureKeyForWrite(tx *sql.Tx, cacheKey string, now float64) (int64, bool, error) {
+func ensureKeyForWrite(tx *sql.Tx, cacheKey string, now int64) (int64, bool, error) {
 	keyID, isExists, err := getKeyID(tx, cacheKey, now)
 	if err != nil {
 		return 0, false, err
@@ -96,7 +76,6 @@ func ensureKeyForWrite(tx *sql.Tx, cacheKey string, now float64) (int64, bool, e
 	}
 
 	if !isExists {
-		// 已过期：清理旧的 cache_value，重置 expire_time 与时间戳
 		if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID); err != nil {
 			return 0, false, err
 		}
@@ -113,16 +92,4 @@ func ensureKeyForWrite(tx *sql.Tx, cacheKey string, now float64) (int64, bool, e
 		return 0, false, err
 	}
 	return keyID, false, nil
-}
-
-// GetKeyIDByCU 保留导出以兼容旧调用
-func GetKeyIDByCU(tx *sql.Tx, cacheKey string) (int64, int16) {
-	keyID, isNew, err := ensureKeyForWrite(tx, cacheKey, nowSec())
-	if err != nil {
-		return 0, 0
-	}
-	if isNew {
-		return keyID, 1
-	}
-	return keyID, 0
 }

@@ -14,65 +14,71 @@ go get github.com/dairoot/diskcache
 package main
 
 import (
+	"log"
+	"time"
+
 	"github.com/dairoot/diskcache"
 )
 
 func main() {
 	cacheKey := "cache_key"
 	valueStr := "value"
-	cache := diskcache.NewDiskCache(".cache/")
+	cache, err := diskcache.NewDiskCache(".cache/")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer cache.Close()
 
-	// Add another item that never expires.
-	cache.Set(cacheKey, valueStr, 0)
+	// Add an item that never expires.
+	_ = cache.Set(cacheKey, valueStr, 0)
 
 	// Set the item in the cache if it doesn't already exist.
-	cache.SetNx(cacheKey, valueStr, 0)
+	_, _ = cache.SetNx(cacheKey, valueStr, 0)
 
 	// Get the item from the cache.
-	cache.Get(cacheKey)
+	_, _ = cache.Get(cacheKey)
 
 	// Remove the item from the cache.
-	cache.Del(cacheKey)
+	_ = cache.Del(cacheKey)
 
 	// Check if the item exists in the cache.
-	cache.Exists(cacheKey)
+	_, _ = cache.Exists(cacheKey)
 
 	// Set an item that expires in 60 seconds.
-	cache.Expire(cacheKey, 60)
+	_ = cache.Expire(cacheKey, 60*time.Second)
 
 	// Adds a list item
-	cache.LPush(cacheKey, "xx1")
-	cache.LPush(cacheKey, "xx2")
-	cache.LPush(cacheKey, "xx3")
+	_ = cache.LPush(cacheKey, "xx1")
+	_ = cache.LPush(cacheKey, "xx2")
+	_ = cache.LPush(cacheKey, "xx3")
 
 	// Removes the specified values from the list stored at key
-	cache.LRem(cacheKey, "xx2")
+	_ = cache.LRem(cacheKey, "xx2")
 
 	// Returns the length of the list stored at key
-	cache.LLen(cacheKey)
+	_, _ = cache.LLen(cacheKey)
 
 	// Removes and returns the first element of the list
-	cache.LPop(cacheKey)
+	_, _ = cache.LPop(cacheKey)
 
 	// Removes and returns the last element of the list
-	cache.RPop(cacheKey)
+	_, _ = cache.RPop(cacheKey)
 
 	// Returns elements within the specified interval in the list
-	cache.LRange(cacheKey, 0, 3)
+	_, _ = cache.LRange(cacheKey, 0, 3)
 
 	// Adds the specified members to the set stored at key
-	cache.SAdd(cacheKey, "xx1")
-	cache.SAdd(cacheKey, "xx2")
-	cache.SAdd(cacheKey, "xx3")
+	_ = cache.SAdd(cacheKey, "xx1")
+	_ = cache.SAdd(cacheKey, "xx2")
+	_ = cache.SAdd(cacheKey, "xx3")
 
-	// Removes the specified values from the list stored at key
-	cache.SRem(cacheKey, "xx2")
+	// Removes the specified values from the set stored at key
+	_ = cache.SRem(cacheKey, "xx2")
 
-	// Removes and returns one random elements from the set value stored at key
-	cache.SPop(cacheKey)
+	// Removes and returns one random element from the set value stored at key
+	_, _ = cache.SPop(cacheKey)
 
 	// Increment the integer value of a key by one
-	cache.Incr(cacheKey)
-
+	_, _ = cache.Incr("counter_key")
 }
 ```

@@ -12,12 +12,12 @@ func (dc *DiskCache) SAdd(cacheKey string, cacheValue string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	keyID, _, err := ensureKeyForWrite(tx, cacheKey, nowSec())
+	keyID, _, err := ensureKeyForWrite(tx, cacheKey, nowMilli())
 	if err != nil {
 		return err
 	}
 
-	valueMd5 := GetMd5String(cacheValue)
+	valueMd5 := md5Hex(cacheValue)
 	var valueID int64
 	err = tx.QueryRow(
 		"SELECT id FROM cache_value WHERE key_id = ? AND value_md5 = ? AND value = ? LIMIT 1",
@@ -25,7 +25,6 @@ func (dc *DiskCache) SAdd(cacheKey string, cacheValue string) error {
 	).Scan(&valueID)
 
 	if err == nil {
-		// 集合中已存在该元素，无需重复插入
 		return tx.Commit()
 	}
 	if err != sql.ErrNoRows {
@@ -52,7 +51,7 @@ func (dc *DiskCache) SPop(cacheKey string) (string, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	keyID, isExists, err := getKeyID(tx, cacheKey, nowSec())
+	keyID, isExists, err := getKeyID(tx, cacheKey, nowMilli())
 	if err != nil {
 		return "", err
 	}

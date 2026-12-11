@@ -7,7 +7,10 @@ import (
 )
 
 func TestSList(t *testing.T) {
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
 	cacheKey := "TestSList"
@@ -23,8 +26,8 @@ func TestSList(t *testing.T) {
 		}
 	}
 
-	if cache.LLen(cacheKey) != int64(len(uniqueMap)) {
-		t.Fatalf("SAdd API failed: expected %d, got %d", len(uniqueMap), cache.LLen(cacheKey))
+	if gotLen, err := cache.LLen(cacheKey); err != nil || gotLen != int64(len(uniqueMap)) {
+		t.Fatalf("SAdd API failed: expected %d, got %d (err=%v)", len(uniqueMap), gotLen, err)
 	}
 
 	popped, err := cache.SPop(cacheKey)
@@ -34,8 +37,8 @@ func TestSList(t *testing.T) {
 	if _, ok := uniqueMap[popped]; !ok {
 		t.Fatalf("SPop returned unexpected member: %q", popped)
 	}
-	if cache.LLen(cacheKey) != int64(len(uniqueMap)-1) {
-		t.Fatal("SPop API failed: unexpected length")
+	if gotLen, err := cache.LLen(cacheKey); err != nil || gotLen != int64(len(uniqueMap)-1) {
+		t.Fatalf("SPop API failed: unexpected length %d (err=%v)", gotLen, err)
 	}
 
 	if err := cache.SRem(cacheKey, "1"); err != nil {

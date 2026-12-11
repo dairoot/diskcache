@@ -14,7 +14,10 @@ import (
 func TestStress(t *testing.T) {
 	const valueStr = "value"
 	const stressCount = 10000
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
 	var wg sync.WaitGroup
@@ -28,7 +31,7 @@ func TestStress(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := cache.Set(cacheKey, val, 30); err != nil {
+			if err := cache.Set(cacheKey, val, 30*time.Second); err != nil {
 				errCount.Add(1)
 			}
 		}()
@@ -43,7 +46,7 @@ func TestStress(t *testing.T) {
 	start = time.Now()
 	for i := range stressCount {
 		cacheKey := "TestStress" + strconv.Itoa(i)
-		if err := cache.Set(cacheKey, valueStr, 30); err != nil {
+		if err := cache.Set(cacheKey, valueStr, 30*time.Second); err != nil {
 			t.Fatalf("sequential Set %s failed: %v", cacheKey, err)
 		}
 	}
@@ -67,7 +70,7 @@ func TestStress(t *testing.T) {
 		incrWg.Add(1)
 		go func() {
 			defer incrWg.Done()
-			if v := cache.Incr("concurrent_counter"); v <= 0 {
+			if v, err := cache.Incr("concurrent_counter"); err != nil || v <= 0 {
 				errCount.Add(1)
 			}
 		}()
@@ -97,8 +100,8 @@ func TestStress(t *testing.T) {
 			t.Fatalf("LPush failed: %v", err)
 		}
 	}
-	if got := cache.LLen("TestStressList"); got != stressCount {
-		t.Fatalf("expected LLen %d, got %d", stressCount, got)
+	if got, err := cache.LLen("TestStressList"); err != nil || got != stressCount {
+		t.Fatalf("expected LLen %d, got %d (err=%v)", stressCount, got, err)
 	}
 	fmt.Printf("LPush 操作 (%d 次): %v\n", stressCount, time.Since(start))
 }

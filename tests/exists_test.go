@@ -10,7 +10,10 @@ import (
 func TestExists(t *testing.T) {
 	cacheKey := "TestExists"
 
-	cache := diskcache.NewDiskCache(t.TempDir())
+	cache, err := diskcache.NewDiskCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cache.Close()
 
 	data := map[string]interface{}{"name": "Tom"}
@@ -21,11 +24,13 @@ func TestExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !cache.Exists(cacheKey) {
-		t.Fatal("Exists API failed: expected true")
+	exists, err := cache.Exists(cacheKey)
+	if err != nil || !exists {
+		t.Fatalf("Exists API failed: expected true, got %v (err=%v)", exists, err)
 	}
 
-	if cache.Exists("NonExistentKey") {
-		t.Fatal("Exists API failed: expected false")
+	exists, err = cache.Exists("NonExistentKey")
+	if err != nil || exists {
+		t.Fatalf("Exists API failed: expected false, got %v (err=%v)", exists, err)
 	}
 }

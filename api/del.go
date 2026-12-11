@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"strings"
 )
 
@@ -22,10 +23,10 @@ func (dc *DiskCache) delExpireBatch(limit int) (int, error) {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
-	rows, err := dc.DB.QueryContext(
-		dc.Ctx,
+	rows, err := dc.db.QueryContext(
+		dc.ctx,
 		"SELECT id FROM cache_key WHERE expire_time IS NOT NULL AND expire_time <= ? LIMIT ?",
-		nowSec(), limit,
+		nowMilli(), limit,
 	)
 	if err != nil {
 		return 0, err
@@ -59,9 +60,7 @@ func (dc *DiskCache) delExpireBatch(limit int) (int, error) {
 	placeholders := strings.Repeat("?,", len(keyIDs))
 	placeholders = placeholders[:len(placeholders)-1]
 
-	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id IN ("+placeholders+")", keyIDs...); err != nil {
-		return 0, err
-	}
+	// 外键 ON DELETE CASCADE 会自动级联删除关联的 cache_value
 	if _, err := tx.Exec("DELETE FROM cache_key WHERE id IN ("+placeholders+")", keyIDs...); err != nil {
 		return 0, err
 	}
@@ -82,17 +81,16 @@ func (dc *DiskCache) Del(cacheKey string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var keyID int64
-	err = tx.QueryRow("SELECT id FROM cache_key WHERE key = ?", cacheKey).Scan(&keyID)
+	res, err := tx.Exec("DELETE FROM cache_key WHERE key = ?", cacheKey)
 	if err != nil {
 		return err
 	}
-
-	if _, err := tx.Exec("DELETE FROM cache_value WHERE key_id = ?", keyID); err != nil {
+	affected, err := res.RowsAffected()
+	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM cache_key WHERE id = ?", keyID); err != nil {
-		return err
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 
 	return tx.Commit()
